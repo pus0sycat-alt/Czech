@@ -242,7 +242,7 @@ def fetch_declension_from_url(url: str) -> dict[str, list[str]]:
 def index():
     return render_template(
         "index.html",
-        cases=CASES_LABELS,
+        indexed_cases=list(enumerate(CASES_LABELS)),
         numbers=NUMBERS_LABELS,
         word_count=len(STATE["word_list"]),
     )
