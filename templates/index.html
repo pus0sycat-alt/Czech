@@ -117,7 +117,7 @@
 
   <div class="bar">
     <label for="lemmaInput">Hasło (czeskie słowo):</label>
-    <input id="lemmaInput" type="text" placeholder="np. drak" />
+    <input id="lemmaInput" type="text" placeholder="np. drak" autocomplete="off" />
     <button class="primary" onclick="fetchLemma()">Pobierz odmianę z příručky</button>
     <button onclick="document.getElementById('excelInput').click()">📂 Wczytaj słowa z Excela</button>
     <input id="excelInput" type="file" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel(this)" />
@@ -152,6 +152,8 @@
                 data-key="{{ r_idx }}:{{ c_idx }}"
                 type="text"
                 autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
               />
             </td>
           {% endfor %}
@@ -227,7 +229,7 @@
       if (translation) {
         el.textContent = `${word} → ${translation}`;
       } else {
-        el.textContent = `Brak automatycznego tłumaczenia dla „${word}”.`;
+        el.textContent = `Brak tłumaczenia dla „${word}”.`;
       }
     }
 
@@ -339,71 +341,9 @@
         return;
       }
       document.getElementById("wordCountInfo").textContent = `Słów w puli: ${data.count}`;
-      alert(`Wczytano ${data.count} słów z pliku.`);
+      alert(`Wczytano ${data.count} słów (z tłumaczeniami: ${data.translations_count}).`);
     }
 
     async function randomWord() {
       const res = await fetch("/api/random_word");
       const data = await res.json();
-      if (!res.ok) {
-        alert(data.error || "Brak słów.");
-        return;
-      }
-      document.getElementById("lemmaInput").value = data.word;
-      fetchLemma();
-    }
-
-    async function checkAnswers() {
-      if (!currentForms) {
-        alert("Najpierw pobierz odmianę hasła z příručky.");
-        return;
-      }
-      const answers = {};
-      inputs.forEach((inp) => {
-        answers[inp.dataset.key] = inp.value;
-      });
-
-      const res = await fetch("/api/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          answers,
-          forms: currentForms,
-          variant_title: currentVariantTitle,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.error || "Błąd sprawdzania.");
-        return;
-      }
-
-      inputs.forEach((inp) => {
-        const item = data.results[inp.dataset.key];
-        inp.classList.remove("ok", "err");
-        if (!item) return;
-        if (item.state === "ok") {
-          inp.classList.add("ok");
-        } else if (item.state === "err") {
-          inp.classList.add("err");
-          inp.value = item.display;
-        }
-      });
-
-      setStatus(data.summary, "#1d4ed8");
-
-      const lines = [];
-      if (data.variant_title) {
-        lines.push(`🔎 Ćwiczony wariant: ${data.variant_title}`);
-        lines.push("--------------------------------------------------");
-      }
-      if (data.errors && data.errors.length > 0) {
-        data.errors.forEach((e) => lines.push("• " + e));
-      } else {
-        lines.push("Brak błędów – wszystko poprawnie! 🎉");
-      }
-      document.getElementById("errorsBox").textContent = lines.join("\n");
-    }
-  </script>
-</body>
-</html>
