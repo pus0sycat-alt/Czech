@@ -18,7 +18,19 @@
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
-      margin-bottom: 16px;
+      margin-bottom: 12px;
+    }
+    .translation-box {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      font-size: 14px;
     }
     input[type="text"] {
       padding: 8px 10px;
@@ -113,6 +125,11 @@
     <span id="wordCountInfo" class="status">Słów w puli: {{ word_count }}</span>
   </div>
 
+  <div class="translation-box">
+    <button onclick="translateCurrent()">🌐 Przetłumacz hasło (CS → PL)</button>
+    <span id="translationText">Tłumaczenie pojawi się po pobraniu lub kliknięciu przycisku.</span>
+  </div>
+
   <table>
     <thead>
       <tr>
@@ -205,6 +222,28 @@
       }
     });
 
+    function setTranslation(word, translation) {
+      const el = document.getElementById("translationText");
+      if (translation) {
+        el.textContent = `${word} → ${translation}`;
+      } else {
+        el.textContent = `Brak automatycznego tłumaczenia dla „${word}”.`;
+      }
+    }
+
+    async function translateCurrent() {
+      const text = document.getElementById("lemmaInput").value.trim();
+      if (!text) return alert("Wpisz najpierw czeskie słowo.");
+      document.getElementById("translationText").textContent = "Tłumaczenie...";
+      const res = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json();
+      setTranslation(text, data.translation || "");
+    }
+
     function resetTable() {
       inputs.forEach((inp) => {
         inp.value = "";
@@ -241,6 +280,7 @@
       }
       currentForms = data.forms;
       currentVariantTitle = data.title;
+      setTranslation(data.title, data.translation || "");
       resetTable();
       setStatus(`Pobrano odmianę hasła „${data.title}”. Wypełnij tabelę i kliknij „Sprawdź”.`, "#15803d");
     }
@@ -278,6 +318,7 @@
       }
       currentForms = data.forms;
       currentVariantTitle = data.title;
+      setTranslation(data.title, data.translation || "");
       resetTable();
       setStatus(`Pobrano odmianę: ${data.title}`, "#15803d");
     }
