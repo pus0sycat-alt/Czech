@@ -31,49 +31,8 @@ NUMBERS_LABELS = ["J.č.", "Mn.č."]
 
 STATE = {
     "word_list": [],
+    "translations": {},
 }
-
-
-def load_default_excel() -> list[str]:
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    path = os.path.join(script_dir, BASE_EXCEL_NAME)
-    if not os.path.exists(path):
-        return []
-    try:
-        df = pd.read_excel(path)
-        first_col = df.columns[0]
-        words = df[first_col].dropna().astype(str).map(str.strip)
-        return [w for w in words if w]
-    except Exception as e:
-        print(f"[BŁĄD] Nie udało się wczytać {BASE_EXCEL_NAME}: {e}")
-        return []
-
-
-STATE["word_list"] = load_default_excel()
-
-
-def translate_cs_to_pl(text: str) -> str:
-    """Proste tłumaczenie CS -> PL przez darmowe API MyMemory z bezpiecznym fallbackiem."""
-    clean = re.sub(r"\s+", " ", str(text or "")).strip()
-    if not clean:
-        return ""
-    try:
-        resp = requests.get(
-            "https://api.mymemory.translated.net/get",
-            params={"q": clean[:400], "langpair": "cs|pl"},
-            headers=HTTP_HEADERS,
-            timeout=8,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        translated = (
-            payload.get("responseData", {}).get("translatedText", "") or ""
-        ).strip()
-        if translated and translated.lower() != clean.lower():
-            return translated
-        return ""
-    except Exception:
-        return ""
 
 
 def normalize_form(s: str) -> str:
@@ -82,6 +41,84 @@ def normalize_form(s: str) -> str:
     s = s.strip().lower()
     s = re.sub(r"\s+", " ", s)
     return s
+
+
+def _parse_excel_words_and_translations(excel_source):
+    df = pd.read_excel(excel_source)
+    if df.empty:
+        return [], {}
+
+    first_col = df.columns[0]
+    has_second_col = len(df.columns) >= 2
+    second_col = df.columns[1] if has_second_col else None
+
+    words = []
+    translations = {}
+
+    for _, row in df.iterrows():
+        raw_word = row[first_col]
+        if pd.isna(raw_word):
+            continue
+        word = str(raw_word).strip()
+        if not word:
+            continue
+
+        words.append(word)
+        if has_second_col:
+            raw_tr = row[second_col]
+            if pd.notna(raw_tr):
+                tr = str(raw_tr).strip()
+                if tr:
+                    translations[normalize_form(word)] = tr
+
+    return words, translations
+
+
+def load_default_excel():
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(script_dir, BASE_EXCEL_NAME)
+    if not os.path.exists(path):
+        return [], {}
+    try:
+        return _parse_excel_words_and_translations(path)
+    except Exception as e:
+        print(f"[BŁĄD] Nie udało się wczytać {BASE_EXCEL_NAME}: {e}")
+        return [], {}
+
+
+words_init, tr_init = load_default_excel()
+STATE["word_list"] = words_init
+STATE["translations"] = tr_init
+
+
+def translate_cs_to_pl(text: str) -> str:
+    """Najpierw szuka tłumaczenia w pliku Excel, a jeśli go nie ma — próbuje API."""
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return ""
+
+    norm = normalize_form(clean)
+    if norm in STATE["translations"]:
+        return STATE["translations"][norm]
+
+    try:
+        resp = requests.get(
+            "https://api.mymemory.translated.net/get",
+            params={"q": clean[:400], "langpair": "cs|pl"},
+            headers=HTTP_HEADERS,
+            timeout=6,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        translated = (
+            payload.get("responseData", {}).get("translatedText", "") or ""
+        ).strip()
+        if translated and "MYMEMORY WARNING" not in translated.upper():
+            return translated
+    except Exception:
+        pass
+
+    return ""
 
 
 def split_variants(cell: str) -> list[str]:
@@ -279,14 +316,16 @@ def api_upload_excel():
         return jsonify({"error": "Pusta nazwa pliku."}), 400
 
     try:
-        df = pd.read_excel(f)
-        first_col = df.columns[0]
-        words = df[first_col].dropna().astype(str).map(str.strip)
-        STATE["word_list"] = [w for w in words if w]
+        words, translations = _parse_excel_words_and_translations(f)
+        STATE["word_list"] = words
+        STATE["translations"] = translations
     except Exception as e:
         return jsonify({"error": f"Nie udało się wczytać pliku Excel: {e}"}), 400
 
-    return jsonify({"count": len(STATE["word_list"])})
+    return jsonify({
+        "count": len(STATE["word_list"]),
+        "translations_count": len(STATE["translations"]),
+    })
 
 
 @app.route("/api/random_word", methods=["GET"])
@@ -318,25 +357,21 @@ def api_check():
             raw_val = str(answers.get(key, ""))
 
             if not variants:
-                results[key] = {"state": "empty", "display": raw_val}
+                results[key] = {"state": "empty", "variants": []}
                 continue
 
             total += 1
             norm_val = normalize_form(raw_val)
-            first_correct = variants[0]
 
             if norm_val and norm_val in variants:
                 correct += 1
                 results[key] = {
                     "state": "ok",
-                    "display": raw_val,
                     "variants": variants,
                 }
             else:
-                display_err = f"{raw_val} → {first_correct}" if raw_val.strip() else f"→ {first_correct}"
                 results[key] = {
                     "state": "err",
-                    "display": display_err,
                     "variants": variants,
                 }
                 error_lines.append(
