@@ -52,6 +52,30 @@ def load_default_excel() -> list[str]:
 STATE["word_list"] = load_default_excel()
 
 
+def translate_cs_to_pl(text: str) -> str:
+    """Proste tłumaczenie CS -> PL przez darmowe API MyMemory z bezpiecznym fallbackiem."""
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return ""
+    try:
+        resp = requests.get(
+            "https://api.mymemory.translated.net/get",
+            params={"q": clean[:400], "langpair": "cs|pl"},
+            headers=HTTP_HEADERS,
+            timeout=8,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        translated = (
+            payload.get("responseData", {}).get("translatedText", "") or ""
+        ).strip()
+        if translated and translated.lower() != clean.lower():
+            return translated
+        return ""
+    except Exception:
+        return ""
+
+
 def normalize_form(s: str) -> str:
     s = str(s)
     s = re.sub(r"\d+$", "", s)
@@ -200,9 +224,11 @@ def api_fetch():
         return jsonify({"error": f"Nie udało się pobrać odmiany: {e}"}), 500
 
     if forms is not None:
+        translation = translate_cs_to_pl(lemma)
         return jsonify({
             "status": "ok",
             "title": lemma,
+            "translation": translation,
             "source_url": url,
             "forms": forms,
         })
@@ -223,12 +249,24 @@ def api_fetch_variant():
     except Exception as e:
         return jsonify({"error": f"Nie udało się pobrać odmiany wariantu: {e}"}), 500
 
+    base_word = title.split(",")[0].strip() if title else ""
+    translation = translate_cs_to_pl(base_word or title)
     return jsonify({
         "status": "ok",
         "title": title or url,
+        "translation": translation,
         "source_url": url,
         "forms": forms,
     })
+
+
+@app.route("/api/translate", methods=["POST"])
+def api_translate():
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text", "")).strip()
+    if not text:
+        return jsonify({"translation": ""})
+    return jsonify({"translation": translate_cs_to_pl(text)})
 
 
 @app.route("/api/upload_excel", methods=["POST"])
