@@ -1,3 +1,4 @@
+from io import StringIO
 import os
 import random
 import re
@@ -139,7 +140,7 @@ def fetch_declension_or_variants(lemma: str):
     html = resp.text
 
     try:
-        tables = pd.read_html(html)
+        tables = pd.read_html(StringIO(html))
     except ValueError:
         tables = []
 
@@ -162,7 +163,7 @@ def fetch_declension_from_url(url: str) -> dict[str, list[str]]:
     html = resp.text
 
     try:
-        tables = pd.read_html(html)
+        tables = pd.read_html(StringIO(html))
     except ValueError:
         tables = []
 
