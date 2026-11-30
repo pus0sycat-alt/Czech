@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Česká deklinace – trenér</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 860px;
+      margin: 24px auto;
+      padding: 0 16px;
+      background: #fafafa;
+      color: #1f2937;
+    }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    input[type="text"] {
+      padding: 8px 10px;
+      font-size: 15px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      width: 220px;
+    }
+    button {
+      padding: 8px 12px;
+      font-size: 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+      cursor: pointer;
+    }
+    button:hover { background: #f1f5f9; }
+    button.primary {
+      background: #2563eb;
+      color: #fff;
+      border-color: #2563eb;
+    }
+    button.primary:hover { background: #1d4ed8; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      margin-bottom: 14px;
+    }
+    th, td {
+      border: 1px solid #e2e8f0;
+      padding: 6px 8px;
+    }
+    th { background: #f8fafc; text-align: left; }
+    td input.cell-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 8px;
+      font-size: 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      background: #fff;
+    }
+    td input.cell-input.ok { background: #c8f7c5; }
+    td input.cell-input.err { background: #f8c4d8; }
+    .status { font-weight: 600; margin-left: 10px; color: #475569; }
+    .errors-box {
+      background: #f8f8f8;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 10px 12px;
+      min-height: 120px;
+      white-space: pre-line;
+      font-size: 14px;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal {
+      background: #fff;
+      border-radius: 8px;
+      max-width: 640px;
+      width: 100%;
+      padding: 16px;
+    }
+    .variant-item {
+      padding: 8px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      margin-bottom: 6px;
+      cursor: pointer;
+    }
+    .variant-item:hover { background: #eff6ff; }
+  </style>
+</head>
+<body>
+  <h2>Česká deklinace – trenér</h2>
+
+  <div class="bar">
+    <label for="lemmaInput">Hasło (czeskie słowo):</label>
+    <input id="lemmaInput" type="text" placeholder="np. drak" />
+    <button class="primary" onclick="fetchLemma()">Pobierz odmianę z příručky</button>
+    <button onclick="document.getElementById('excelInput').click()">📂 Wczytaj słowa z Excela</button>
+    <input id="excelInput" type="file" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel(this)" />
+    <button onclick="randomWord()">🎲 Losuj słowo</button>
+    <span id="wordCountInfo" class="status">Słów w puli: {{ word_count }}</span>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Pád</th>
+        {% for num in numbers %}
+          <th>{{ num }}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for r_idx in range(cases | length) %}
+        <tr>
+          <td><strong>{{ cases[r_idx] }}</strong></td>
+          {% for c_idx in range(2) %}
+            <td>
+              <input
+                class="cell-input"
+                data-r="{{ r_idx }}"
+                data-c="{{ c_idx }}"
+                data-key="{{ r_idx }}:{{ c_idx }}"
+                type="text"
+                autocomplete="off"
+              />
+            </td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="bar">
+    <button class="primary" onclick="checkAnswers()">Sprawdź</button>
+    <button onclick="resetTable()">Wyczyść pola</button>
+    <span id="statusLabel" class="status">Najpierw pobierz odmianę hasła.</span>
+  </div>
+
+  <div id="errorsBox" class="errors-box">Szczegóły błędów pojawią się tutaj po kliknięciu „Sprawdź”.</div>
+
+  <div id="variantModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 id="modalTitle">Wybierz wariant hasła</h3>
+      <div id="variantList"></div>
+      <div style="text-align:right; margin-top:10px;">
+        <button onclick="closeModal()">Anuluj</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const inputs = Array.from(document.querySelectorAll(".cell-input"));
+    let currentForms = null;
+    let currentVariantTitle = null;
+
+    function getInput(r, c) {
+      return document.querySelector(`.cell-input[data-r="${r}"][data-c="${c}"]`);
+    }
+
+    inputs.forEach((inp) => {
+      inp.addEventListener("keydown", (e) => {
+        const r = Number(inp.dataset.r);
+        const c = Number(inp.dataset.c);
+
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          getInput(r - 1, c)?.focus();
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          getInput(r + 1, c)?.focus();
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          getInput(r, c - 1)?.focus();
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          getInput(r, c + 1)?.focus();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          if (r === 6 && c === 0) {
+            getInput(0, 1)?.focus();
+          } else if (r < 6) {
+            getInput(r + 1, c)?.focus();
+          }
+        }
+      });
+    });
+
+    document.getElementById("lemmaInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        fetchLemma();
+      }
+    });
+
+    function resetTable() {
+      inputs.forEach((inp) => {
+        inp.value = "";
+        inp.classList.remove("ok", "err");
+      });
+      document.getElementById("errorsBox").textContent = "";
+    }
+
+    function setStatus(text, color = "#475569") {
+      const el = document.getElementById("statusLabel");
+      el.textContent = text;
+      el.style.color = color;
+    }
+
+    async function fetchLemma() {
+      const lemma = document.getElementById("lemmaInput").value.trim();
+      if (!lemma) return alert("Wpisz najpierw czeskie hasło.");
+
+      setStatus("Pobieranie z příručky...", "#2563eb");
+      const res = await fetch("/api/fetch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lemma }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(data.error || "Błąd pobierania.", "#dc2626");
+        return;
+      }
+      if (data.status === "variants") {
+        openVariantsModal(data.lemma, data.variants);
+        setStatus("Wybierz wariant hasła.", "#2563eb");
+        return;
+      }
+      currentForms = data.forms;
+      currentVariantTitle = data.title;
+      resetTable();
+      setStatus(`Pobrano odmianę hasła „${data.title}”. Wypełnij tabelę i kliknij „Sprawdź”.`, "#15803d");
+    }
+
+    function openVariantsModal(lemma, variants) {
+      document.getElementById("modalTitle").textContent = `Wybierz wariant hasła „${lemma}”`;
+      const list = document.getElementById("variantList");
+      list.innerHTML = "";
+      variants.forEach((v) => {
+        const div = document.createElement("div");
+        div.className = "variant-item";
+        div.textContent = v.title;
+        div.onclick = () => selectVariant(v.url, v.title);
+        list.appendChild(div);
+      });
+      document.getElementById("variantModal").style.display = "flex";
+    }
+
+    function closeModal() {
+      document.getElementById("variantModal").style.display = "none";
+    }
+
+    async function selectVariant(url, title) {
+      closeModal();
+      setStatus("Pobieranie wariantu...", "#2563eb");
+      const res = await fetch("/api/fetch_variant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, title }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(data.error || "Błąd pobierania wariantu.", "#dc2626");
+        return;
+      }
+      currentForms = data.forms;
+      currentVariantTitle = data.title;
+      resetTable();
+      setStatus(`Pobrano odmianę: ${data.title}`, "#15803d");
+    }
+
+    async function uploadExcel(inputEl) {
+      if (!inputEl.files.length) return;
+      const formData = new FormData();
+      formData.append("file", inputEl.files[0]);
+
+      const res = await fetch("/api/upload_excel", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      inputEl.value = "";
+      if (!res.ok) {
+        alert(data.error || "Błąd wczytywania Excela.");
+        return;
+      }
+      document.getElementById("wordCountInfo").textContent = `Słów w puli: ${data.count}`;
+      alert(`Wczytano ${data.count} słów z pliku.`);
+    }
+
+    async function randomWord() {
+      const res = await fetch("/api/random_word");
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Brak słów.");
+        return;
+      }
+      document.getElementById("lemmaInput").value = data.word;
+      fetchLemma();
+    }
+
+    async function checkAnswers() {
+      if (!currentForms) {
+        alert("Najpierw pobierz odmianę hasła z příručky.");
+        return;
+      }
+      const answers = {};
+      inputs.forEach((inp) => {
+        answers[inp.dataset.key] = inp.value;
+      });
+
+      const res = await fetch("/api/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          answers,
+          forms: currentForms,
+          variant_title: currentVariantTitle,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Błąd sprawdzania.");
+        return;
+      }
+
+      inputs.forEach((inp) => {
+        const item = data.results[inp.dataset.key];
+        inp.classList.remove("ok", "err");
+        if (!item) return;
+        if (item.state === "ok") {
+          inp.classList.add("ok");
+        } else if (item.state === "err") {
+          inp.classList.add("err");
+          inp.value = item.display;
+        }
+      });
+
+      setStatus(data.summary, "#1d4ed8");
+
+      const lines = [];
+      if (data.variant_title) {
+        lines.push(`🔎 Ćwiczony wariant: ${data.variant_title}`);
+        lines.push("--------------------------------------------------");
+      }
+      if (data.errors && data.errors.length > 0) {
+        data.errors.forEach((e) => lines.push("• " + e));
+      } else {
+        lines.push("Brak błędów – wszystko poprawnie! 🎉");
+      }
+      document.getElementById("errorsBox").textContent = lines.join("\n");
+    }
+  </script>
+</body>
+</html>
