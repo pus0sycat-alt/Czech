@@ -140,9 +140,9 @@
       </tr>
     </thead>
     <tbody>
-      {% for r_idx in range(cases | length) %}
+      {% for r_idx, case in indexed_cases %}
         <tr>
-          <td><strong>{{ cases[r_idx] }}</strong></td>
+          <td><strong>{{ case }}</strong></td>
           {% for c_idx in range(2) %}
             <td>
               <input
