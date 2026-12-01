@@ -139,28 +139,7 @@
         {% endfor %}
       </tr>
     </thead>
-    <tbody>
-      {% for case in cases %}
-        {% set r_idx = loop.index0 %}
-        <tr>
-          <td><strong>{{ case }}</strong></td>
-          {% for c_idx in range(2) %}
-            <td>
-              <input
-                class="cell-input"
-                data-r="{{ r_idx }}"
-                data-c="{{ c_idx }}"
-                data-key="{{ r_idx }}:{{ c_idx }}"
-                type="text"
-                autocomplete="off"
-                autocapitalize="none"
-                spellcheck="false"
-              />
-            </td>
-          {% endfor %}
-        </tr>
-      {% endfor %}
-    </tbody>
+    <tbody id="declensionBody"></tbody>
   </table>
 
   <div class="bar">
@@ -182,6 +161,31 @@
   </div>
 
   <script>
+    var inputs = Array.prototype.slice.call(document.querySelectorAll(".cell-input"));
+    var caseLabels = ["1. pád (N)", "2. pád (G)", "3. pád (D)", "4. pád (A)", "5. pád (V)", "6. pád (L)", "7. pád (I)"];
+    var tbodyEl = document.getElementById("declensionBody");
+    caseLabels.forEach(function (label, rIdx) {
+      var tr = document.createElement("tr");
+      var tdLabel = document.createElement("td");
+      tdLabel.innerHTML = "<strong>" + label + "</strong>";
+      tr.appendChild(tdLabel);
+
+      for (var cIdx = 0; cIdx < 2; cIdx++) {
+        var tdInp = document.createElement("td");
+        var inp = document.createElement("input");
+        inp.className = "cell-input";
+        inp.dataset.r = String(rIdx);
+        inp.dataset.c = String(cIdx);
+        inp.dataset.key = rIdx + ":" + cIdx;
+        inp.type = "text";
+        inp.autocomplete = "off";
+        inp.autocapitalize = "none";
+        inp.spellcheck = false;
+        tdInp.appendChild(inp);
+        tr.appendChild(tdInp);
+      }
+      tbodyEl.appendChild(tr);
+    });
     var inputs = Array.prototype.slice.call(document.querySelectorAll(".cell-input"));
     var currentForms = null;
     var currentVariantTitle = null;
